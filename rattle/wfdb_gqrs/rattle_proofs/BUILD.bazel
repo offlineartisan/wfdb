@@ -1,0 +1,29 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+rattle_library(
+    name = "gqrs_bridge",
+    deps = [
+        "//wfdb_gqrs/base:gqrs_base",
+        "//wfdb_gqrs/opt:gqrs_opt",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_exports(name = "exports", crate = ":gqrs_bridge")
+
+cc_binary(
+    name = "image",
+    linkshared = True,
+    linkopts = ["-fuse-ld=bfd"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "libwfdb_gqrs_rattle.so",
+    crate = ":gqrs_bridge",
+    image = ":image",
+    o3 = True,
+    whole_program = True,
+)

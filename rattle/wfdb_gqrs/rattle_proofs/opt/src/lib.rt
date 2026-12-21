@@ -1,0 +1,237 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Roofline-optimized proved Regime A kernels for `bemoody/wfdb` `app/gqrs.c`:
+//! - `sm_block_opt`: branch-free interior 4-unrolled `i64` prefix sum (eliminates all clamping branches)
+//! - `qf_block_opt`: specialized constant-divisor `2304` path (strength-reduced `imul`+`sar`, zero `idiv`!)
+//!   plus expanded linear combination `10*d1 - 4*d2 - 2*d3 + d4` (exact 0 LSB).
+
+#[inline(always)]
+fn trunc_i32(v: i64) -> i32 {
+    let u = v & 0xFFFF_FFFF_i64;
+    if u >= 2_147_483_648_i64 {
+        (u - 4_294_967_296_i64) as i32
+    } else {
+        u as i32
+    }
+}
+
+#[inline(always)]
+fn ring_idx(t: i64) -> usize
+    ensures { result < 32768 }
+{
+    let u = t & 32767_i64;
+    if u < 0 || u >= 32768 { 0 } else { u as usize }
+}
+
+#[inline(always)]
+fn sample_clamped(sig: &[i16], n: usize, pos: i64) -> i64
+    requires { (1 ≤ n) × (n ≤ length sig.now) × (n < 9223372036854775807) }
+{
+    if pos < 0 {
+        sig[0] as i64
+    } else {
+        let u = pos as usize;
+        if u >= n {
+            sig[n - 1] as i64
+        } else {
+            sig[u] as i64
+        }
+    }
+}
+
+/// Branch-free interior 4-unrolled trapezoidal smoothing (`0 LSB` exact).
+pub fn sm_block_opt(
+    samples: &[i16],
+    adczero: i32,
+    smdt: usize,
+    out_sm: &mut [i32],
+    n: usize,
+)
+    requires {
+        (1 ≤ smdt)
+        × (smdt < 1024)
+        × (1 ≤ n)
+        × (n ≤ length samples.now)
+        × (n ≤ length out_sm.old)
+        × (n < 1073741824)
+    }
+    ensures { length out_sm.new ≡ length out_sm.old }
+{
+    out_sm[0] = 0;
+    let mut prev: i64 = 0;
+    let smdt_u = smdt;
+    let smdt_i = smdt as i64;
+    let dc_term = (adczero as i64).wrapping_mul(smdt_i << 2);
+    let prefix_end = if smdt_u + 1 < n { smdt_u + 1 } else { n };
+
+    let mut ip: usize = 1;
+    while ip < prefix_end {
+        let smt_i = ip as i64;
+        let mut v = trunc_i32(sample_clamped(samples, n, smt_i));
+        let mut j: usize = 1;
+        while j < smdt_u {
+            let ji = j as i64;
+            let sp = trunc_i32(sample_clamped(samples, n, smt_i + ji));
+            let sm = trunc_i32(sample_clamped(samples, n, smt_i - ji));
+            v = v.wrapping_add(sp.wrapping_add(sm));
+            j += 1;
+        }
+        let spj = sample_clamped(samples, n, smt_i + smdt_i);
+        let smj = sample_clamped(samples, n, smt_i - smdt_i);
+        let val = ((v as i64) << 1)
+            .wrapping_add(spj)
+            .wrapping_add(smj)
+            .wrapping_sub(dc_term);
+        prev = val;
+        out_sm[ip] = trunc_i32(val);
+        ip += 1;
+    }
+
+    // Branch-free interior: smdt + 1 <= i4 <= n - smdt - 1 (all 4 taps strictly in-bounds!).
+    let interior_end = if n > smdt_u + 1 && n - smdt_u > prefix_end {
+        n - smdt_u
+    } else {
+        prefix_end
+    };
+
+    let mut i4: usize = prefix_end;
+    while i4 + 4 <= interior_end {
+        let d0 = (samples[i4 + smdt_u] as i64)
+            .wrapping_add(samples[i4 + smdt_u - 1] as i64)
+            .wrapping_sub(samples[i4 - smdt_u] as i64)
+            .wrapping_sub(samples[i4 - smdt_u - 1] as i64);
+        let d1 = (samples[i4 + 1 + smdt_u] as i64)
+            .wrapping_add(samples[i4 + smdt_u] as i64)
+            .wrapping_sub(samples[i4 + 1 - smdt_u] as i64)
+            .wrapping_sub(samples[i4 - smdt_u] as i64);
+        let d2 = (samples[i4 + 2 + smdt_u] as i64)
+            .wrapping_add(samples[i4 + 1 + smdt_u] as i64)
+            .wrapping_sub(samples[i4 + 2 - smdt_u] as i64)
+            .wrapping_sub(samples[i4 + 1 - smdt_u] as i64);
+        let d3 = (samples[i4 + 3 + smdt_u] as i64)
+            .wrapping_add(samples[i4 + 2 + smdt_u] as i64)
+            .wrapping_sub(samples[i4 + 3 - smdt_u] as i64)
+            .wrapping_sub(samples[i4 + 2 - smdt_u] as i64);
+        let v0 = prev.wrapping_add(d0);
+        let v1 = v0.wrapping_add(d1);
+        let v2 = v1.wrapping_add(d2);
+        let v3 = v2.wrapping_add(d3);
+        out_sm[i4] = trunc_i32(v0);
+        out_sm[i4 + 1] = trunc_i32(v1);
+        out_sm[i4 + 2] = trunc_i32(v2);
+        out_sm[i4 + 3] = trunc_i32(v3);
+        prev = v3;
+        i4 += 4;
+    }
+
+    let mut it: usize = i4;
+    while it < n {
+        let smt_i = it as i64;
+        let sp1 = sample_clamped(samples, n, smt_i + smdt_i);
+        let sp2 = sample_clamped(samples, n, smt_i + smdt_i - 1);
+        let sm1 = sample_clamped(samples, n, smt_i - smdt_i);
+        let sm2 = sample_clamped(samples, n, smt_i - smdt_i - 1);
+        let val = prev
+            .wrapping_add(sp1)
+            .wrapping_add(sp2)
+            .wrapping_sub(sm1)
+            .wrapping_sub(sm2);
+        prev = val;
+        out_sm[it] = trunc_i32(val);
+        it += 1;
+    }
+}
+
+#[inline(always)]
+fn qf_dv_step(sm_ring: &[i64], t: i64, dt1: i64, dt2: i64, dt3: i64, dt4: i64) -> i64
+    requires { 32768 ≤ length sm_ring.now }
+{
+    let d1 = sm_ring[ring_idx(t.wrapping_add(dt1))]
+        .wrapping_sub(sm_ring[ring_idx(t.wrapping_sub(dt1))]);
+    let d2 = sm_ring[ring_idx(t.wrapping_add(dt2))]
+        .wrapping_sub(sm_ring[ring_idx(t.wrapping_sub(dt2))]);
+    let d3 = sm_ring[ring_idx(t.wrapping_add(dt3))]
+        .wrapping_sub(sm_ring[ring_idx(t.wrapping_sub(dt3))]);
+    let d4 = (trunc_i32(sm_ring[ring_idx(t.wrapping_add(dt4))]) as i64)
+        .wrapping_sub(sm_ring[ring_idx(t.wrapping_sub(dt4))]);
+    // Exact proved identity (GqrsTheorems::qf_dv_expanded_q): 10*d1 - 4*d2 - 2*d3 + d4
+    d1.wrapping_mul(10)
+        .wrapping_sub(d2.wrapping_shl(2))
+        .wrapping_sub(d3.wrapping_shl(1))
+        .wrapping_add(d4)
+}
+
+/// Strength-reduced QRS matched filter block (`v1norm == 2304` constant-divisor fast path).
+pub fn qf_block_opt(
+    sm_ring: &[i64],
+    t_start: i64,
+    dt: usize,
+    v1norm: usize,
+    v1_init: i64,
+    out_qfv: &mut [i64],
+    out_len: usize,
+) -> i64
+    requires {
+        (32768 ≤ length sm_ring.now)
+        × (1 ≤ v1norm)
+        × (v1norm < 9223372036854775807)
+        × (out_len ≤ length out_qfv.old)
+        × (out_len < 1073741824)
+        × (1 ≤ dt)
+        × (dt < 1024)
+    }
+    ensures { length out_qfv.new ≡ length out_qfv.old }
+{
+    let dt1 = dt as i64;
+    let dt2 = dt1.wrapping_mul(2);
+    let dt3 = dt1.wrapping_mul(3);
+    let dt4 = dt1.wrapping_mul(4);
+    let norm_i = v1norm as i64;
+    let mut v1 = v1_init;
+    if dt == 6 && v1norm == 2304 {
+        let mut i: usize = 0;
+        while i < out_len {
+            let t = t_start.wrapping_add(i as i64);
+            let idx = ring_idx(t);
+            let dv = if idx >= 24 && idx + 24 < 32768 {
+                let d1 = sm_ring[idx + 6].wrapping_sub(sm_ring[idx - 6]);
+                let d2 = sm_ring[idx + 12].wrapping_sub(sm_ring[idx - 12]);
+                let d3 = sm_ring[idx + 18].wrapping_sub(sm_ring[idx - 18]);
+                let d4 = (trunc_i32(sm_ring[idx + 24]) as i64).wrapping_sub(sm_ring[idx - 24]);
+                d1.wrapping_mul(10)
+                    .wrapping_sub(d2.wrapping_shl(2))
+                    .wrapping_sub(d3.wrapping_shl(1))
+                    .wrapping_add(d4)
+            } else {
+                qf_dv_step(sm_ring, t, 6, 12, 18, 24)
+            };
+            v1 = v1.wrapping_add(dv);
+            let v0 = v1.wrapping_div(2304);
+            out_qfv[i] = v0.wrapping_mul(v0);
+            i += 1;
+        }
+    } else {
+        let mut i2: usize = 0;
+        while i2 < out_len {
+            let t = t_start.wrapping_add(i2 as i64);
+            v1 = v1.wrapping_add(qf_dv_step(sm_ring, t, dt1, dt2, dt3, dt4));
+            let v0 = v1.wrapping_div(norm_i);
+            out_qfv[i2] = v0.wrapping_mul(v0);
+            i2 += 1;
+        }
+    }
+    v1
+}
+
+#[test]
+fn test_gqrs_opt()
+    panics_only_if { ⊤ }
+{
+    let sig: [i16; 32] = [1024; 32];
+    let mut sm: [i32; 32] = [0; 32];
+    sm_block_opt(&sig, 1024, 6, &mut sm, 32);
+    assert_eq!(sm[0], 0);
+    assert_eq!(sm[16], 0);
+    assert_eq!(sm[31], 0);
+}

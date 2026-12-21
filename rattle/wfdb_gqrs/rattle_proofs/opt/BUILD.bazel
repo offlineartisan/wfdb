@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "gqrs_opt",
+    deps = ["@rattle//library/std"],
+    visibility = ["//wfdb_gqrs:__subpackages__"],
+)
+
+rattle_test(
+    name = "gqrs_opt_test",
+    size = "small",
+    crate = ":gqrs_opt",
+)

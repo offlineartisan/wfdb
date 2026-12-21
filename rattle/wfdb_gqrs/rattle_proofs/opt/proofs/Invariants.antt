@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.gqrs_opt.crate.given use
+    qf_block_opt-given, sm_block_opt-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub sm_block_opt {𝓁} : sm_block_opt-given {𝓁, _}
+sm_block_opt = record {
+  loop-ip = λ now.
+    (now.ip ≤ now.prefix_end)
+    × (1 ≤ now.ip)
+    × (length now.out_sm.old ≡ length now.args.out_sm.old);
+  loop-ip-measure = λ now. now.prefix_end - now.ip;
+  loop-j = λ now.
+    (now.j ≤ now.smdt_u)
+    × (1 ≤ now.j)
+    × (length now.out_sm.old ≡ length now.args.out_sm.old);
+  loop-j-measure = λ now. now.smdt_u - now.j;
+  loop-i4 = λ now.
+    (now.i4 ≤ now.interior_end)
+    × (now.prefix_end ≤ now.i4)
+    × (length now.out_sm.old ≡ length now.args.out_sm.old);
+  loop-i4-measure = λ now. now.interior_end - now.i4;
+  loop-it = λ now.
+    (now.it ≤ now.n)
+    × (now.prefix_end ≤ now.it)
+    × (length now.out_sm.old ≡ length now.args.out_sm.old);
+  loop-it-measure = λ now. now.n - now.it;
+}
+
+abbrev pub qf_block_opt {𝓁} : qf_block_opt-given {𝓁, _}
+qf_block_opt = record {
+  loop-i = λ now.
+    (now.i ≤ now.out_len)
+    × (length now.out_qfv.old ≡ length now.args.out_qfv.old);
+  loop-i-measure = λ now. now.out_len - now.i;
+  loop-i2 = λ now.
+    (now.i2 ≤ now.out_len)
+    × (length now.out_qfv.old ≡ length now.args.out_qfv.old);
+  loop-i2-measure = λ now. now.out_len - now.i2;
+}

@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "slug": "wfdb_gqrs",
+  "stage": "oracle-freeze",
+  "upstream": {
+    "repository": "bemoody/wfdb",
+    "commit": "de6b1d3981d69060e6a4d1b4e86375fb0d3ed2d1",
+    "version": "10.7.0",
+    "sources": [
+      "app/gqrs.c",
+      "lib/signal.c",
+      "lib/ecgcodes.h",
+      "data/100s.dat",
+      "data/100s.hea",
+      "data/100s.atr"
+    ]
+  },
+  "contract": {
+    "regime": "Regime A",
+    "description": "Exact integer arithmetic (0 LSB / 0 sample drift) in sm(), qf(), peak detection, peaktype(), find_missing(), adaptive threshold/RR/RT updates, and detected beat sample timestamps.",
+    "floating_point_boundaries": [
+      "gqrs_init() derives integer parameters from double physiological defaults and muvadu() (gain * 150 * 0.001 rounded to nearest int).",
+      "Beat annotation num field (qsize) uses (int)(p->amp * 10.0 / qthr), clamped to <= 127."
+    ],
+    "types_lp64": {
+      "WFDB_Sample": "i32",
+      "WFDB_Time": "i64",
+      "smv": "i64[32768]",
+      "qfv": "i64[32768]",
+      "sm_return": "i32",
+      "peak_amp_and_q0_q1_q2": "i32"
+    },
+    "upstream_quirks": [
+      "LEARNING phase runs with libwfdb sample_valid() == 0 initially, so it immediately triggers CLEANUP at t = -dt4 (-24) and leaves smt=0, v1=0, and all parameters at their initial values.",
+      "sm(0) is never computed because 0 > smt (smt=0) is false, so s(0) = 0 regardless of adczero or samples[0].",
+      "sm() fast-path sample() calls follow left-to-right evaluation order so sample_vflag clears at smt = n_samples + smdt + 1 (t = n_samples - dt4 + smdt + 2).",
+      "The final loop in gqrs() (app/gqrs.c:659-668) emits annot.time = p->time without subtracting dt2 (12), explaining the 0-sample offset on mitbih_100s beat #74.",
+      "buflen BUFLN = 32768 is a power-of-2 ring buffer; for synthetic_qrs_100k (100000 > 32768), the trace captures the exact value produced/observed at each sample index t during the RUNNING pass."
+    ]
+  },
+  "oracle_driver": {
+    "source": "gen_oracle.c",
+    "compiler": "gcc (GCC) 16.2.1 20260810",
+    "cflags": "-O2 -fno-fast-math -Wall -Wextra -Werror",
+    "ldflags": "-lm",
+    "verified_against_upstream_binary": true,
+    "verified_fields": [
+      "inputs/<name>.i16",
+      "golden/<name>.sm.i32",
+      "golden/<name>.qfv.i64",
+      "golden/<name>.beats.i32",
+      "golden/<name>.beat_types.u8",
+      "golden/<name>.beat_subtyp.u8",
+      "golden/<name>.beat_num.i8"
+    ]
+  },
+  "parameters": {
+    "freq_hz": 360,
+    "gain_adu_per_mv": 200,
+    "thresh": 1.0,
+    "bufln": 32768,
+    "npeaks": 64,
+    "sps": 360,
+    "spm": 21600,
+    "dt": 6,
+    "dt2": 12,
+    "dt3": 18,
+    "dt4": 24,
+    "smdt": 6,
+    "v1norm": 2304,
+    "pthr": 150,
+    "qthr": 300,
+    "pthmin": 37,
+    "qthmin": 49,
+    "rrmean": 288,
+    "rrdev": 72,
+    "rrmin": 72,
+    "rrmax": 864,
+    "rrinc": 7,
+    "rtmin": 75,
+    "rtmean": 94,
+    "rtmax": 126,
+    "tamean": 300
+  },
+  "binary_layouts": {
+    "endianness": "little-endian",
+    "inputs/<name>.i16": "int16_t[n_samples] raw ADC samples (ADU)",
+    "golden/<name>.sm.i32": "int32_t[n_samples] exact sm(t) output for t in [0, n_samples)",
+    "golden/<name>.qfv.i64": "int64_t[n_samples] exact q(t) = qfv[t & (BUFLN-1)] observed during RUNNING pass for t in [0, n_samples)",
+    "golden/<name>.beats.i32": "int32_t[n_beats] detected beat sample indices",
+    "golden/<name>.beat_types.u8": "uint8_t[n_beats] WFDB annotation codes (NORMAL = 1)",
+    "golden/<name>.beat_subtyp.u8": "uint8_t[n_beats] WFDB annotation subtyp",
+    "golden/<name>.beat_num.i8": "int8_t[n_beats] WFDB annotation num (qsize)",
+    "golden/synthetic_qrs_100k.truth_beats.i32": "int32_t[347] ground-truth R-peak sample centers used to synthesize synthetic_qrs_100k"
+  },
+  "mitbih_100s_reference": {
+    "record": "100s",
+    "lead": 0,
+    "desc": "MLII",
+    "format": 212,
+    "sample_rate_hz": 360,
+    "gain_adu_per_mv": 200,
+    "adc_res_bits": 11,
+    "adczero": 1024,
+    "baseline": 1024,
+    "n_samples": 21600,
+    "sample_min": 885,
+    "sample_max": 1234,
+    "gqrs_beats": 74,
+    "gqrs_beat_types": { "N": 74 },
+    "atr_total_annotations": 75,
+    "atr_rhythm_annotations": 1,
+    "atr_beats": 74,
+    "atr_beat_types": { "N": 73, "A": 1 },
+    "offset_atr_minus_gqrs_samples": {
+      "min": 0,
+      "max": 13,
+      "mean": 12.405,
+      "last_beat": 0
+    }
+  },
+  "fixtures": [
+    {
+      "name": "mitbih_100s",
+      "n_samples": 21600,
+      "adczero": 1024,
+      "n_beats": 74,
+      "final_pthr": 150,
+      "final_qthr": 373,
+      "sm_range": [-2842, 2952],
+      "v1_range": [-117074, 180583],
+      "qfv_range": [0, 6084],
+      "cleanup_trigger_t": 21584,
+      "cleanup_trigger_smt": 21607,
+      "sm_int32_overflow": false,
+      "qfv_int32_overflow": false
+    },
+    {
+      "name": "synthetic_qrs_100k",
+      "n_samples": 100000,
+      "adczero": 1024,
+      "n_truth_beats": 347,
+      "n_beats": 347,
+      "offset_gqrs_minus_truth_samples": {
+        "min": -13,
+        "max": -1,
+        "mean": -12.965,
+        "last_beat": -1
+      },
+      "final_pthr": 150,
+      "final_qthr": 655,
+      "sm_range": [-1591, 3302],
+      "v1_range": [-88454, 123025],
+      "qfv_range": [0, 2809],
+      "cleanup_trigger_t": 99984,
+      "cleanup_trigger_smt": 100007,
+      "sm_int32_overflow": false,
+      "qfv_int32_overflow": false
+    },
+    {
+      "name": "silence_4096",
+      "n_samples": 4096,
+      "adczero": 0,
+      "n_beats": 0,
+      "final_pthr": 37,
+      "final_qthr": 300,
+      "sm_range": [0, 0],
+      "v1_range": [0, 0],
+      "qfv_range": [0, 0],
+      "cleanup_trigger_t": 4080,
+      "cleanup_trigger_smt": 4103,
+      "sm_int32_overflow": false,
+      "qfv_int32_overflow": false
+    },
+    {
+      "name": "impulse_4096",
+      "n_samples": 4096,
+      "adczero": 0,
+      "impulse_index": 2048,
+      "impulse_amplitude_adu": 1000,
+      "n_beats": 0,
+      "final_pthr": 37,
+      "final_qthr": 300,
+      "sm_range": [0, 2000],
+      "v1_range": [-66000, 110000],
+      "qfv_range": [0, 2209],
+      "cleanup_trigger_t": 4080,
+      "cleanup_trigger_smt": 4103,
+      "sm_int32_overflow": false,
+      "qfv_int32_overflow": false
+    }
+  ]
+}

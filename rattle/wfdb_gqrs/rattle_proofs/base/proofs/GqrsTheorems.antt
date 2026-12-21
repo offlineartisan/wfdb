@@ -1,0 +1,39 @@
+-- 0-axiom Algebraic ECG Matched-Filter & Smoothing Theorems over ℚ for `wfdb_gqrs`.
+
+from Rattle.gqrs_base.specs use qf_dv_q, qf_energy_q, sm_step_q
+from RattleFloats.Solve.Rat use alike, atom, ring
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+from std.Path use ◌≡◌
+
+-- 1. Constant input leaves trapezoidal smoothing accumulator unchanged (DC invariance).
+pub sm_step_const_q : (prev c : ℚ) → sm_step_q prev c c c c ≡ prev
+sm_step_const_q prev c = ring (reify atom) unfold alike in tt
+
+-- 2. Two-step telescoping cancellation of trapezoidal smoothing difference.
+pub sm_step_2step_q : (p0 a b c d e f : ℚ)
+    → sm_step_q (sm_step_q p0 b a d c) c b e d
+      ≡ p0 +ℚ c +ℚ (𝟙 +ℚ 𝟙) *ℚ b +ℚ a -ℚ e -ℚ (𝟙 +ℚ 𝟙) *ℚ d -ℚ c
+sm_step_2step_q p0 a b c d e f = ring (reify atom) unfold alike in tt
+
+-- 3. QRS matched-filter increment expands to exact linear combination 10*d1 - 4*d2 - 2*d3 + d4.
+pub qf_dv_expanded_q : (d1 d2 d3 d4 : ℚ)
+    → qf_dv_q d1 d2 d3 d4
+      ≡ (𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙) *ℚ d1
+        -ℚ (𝟙 +ℚ 𝟙 +ℚ 𝟙 +ℚ 𝟙) *ℚ d2
+        -ℚ (𝟙 +ℚ 𝟙) *ℚ d3
+        +ℚ d4
+qf_dv_expanded_q d1 d2 d3 d4 = ring (reify atom) unfold alike in tt
+
+-- 4. QRS matched-filter increment vanishes identically on zero differences (DC/silence rejection).
+pub qf_dv_zero_q : qf_dv_q 𝟘 𝟘 𝟘 𝟘 ≡ 𝟘
+qf_dv_zero_q = ring (reify atom) unfold alike in tt
+
+-- 5. QRS matched-filter increment is linear / additive.
+pub qf_dv_linear_q : (a1 a2 a3 a4 b1 b2 b3 b4 : ℚ)
+    → qf_dv_q (a1 +ℚ b1) (a2 +ℚ b2) (a3 +ℚ b3) (a4 +ℚ b4)
+      ≡ qf_dv_q a1 a2 a3 a4 +ℚ qf_dv_q b1 b2 b3 b4
+qf_dv_linear_q a1 a2 a3 a4 b1 b2 b3 b4 = ring (reify atom) unfold alike in tt
+
+-- 6. Matched-filter output energy is even (sign-invariant).
+pub qf_energy_even_q : (v : ℚ) → qf_energy_q (𝟘 -ℚ v) ≡ qf_energy_q v
+qf_energy_even_q v = ring (reify atom) unfold alike in tt

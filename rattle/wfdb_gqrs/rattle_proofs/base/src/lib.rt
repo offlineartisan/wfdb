@@ -1,0 +1,165 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved scalar baseline kernels for `bemoody/wfdb` `app/gqrs.c` (Regime A: exact 0 LSB).
+
+#[inline(always)]
+fn trunc_i32(v: i64) -> i32 {
+    let u = v & 0xFFFF_FFFF_i64;
+    if u >= 2_147_483_648_i64 {
+        (u - 4_294_967_296_i64) as i32
+    } else {
+        u as i32
+    }
+}
+
+#[inline(always)]
+fn ring_idx(t: i64) -> usize
+    ensures { result < 32768 }
+{
+    let u = t & 32767_i64;
+    if u < 0 || u >= 32768 { 0 } else { u as usize }
+}
+
+#[inline(always)]
+fn sample_clamped(sig: &[i16], n: usize, pos: i64) -> i64
+    requires { (1 ≤ n) × (n ≤ length sig.now) × (n < 9223372036854775807) }
+{
+    if pos < 0 {
+        sig[0] as i64
+    } else {
+        let u = pos as usize;
+        if u >= n {
+            sig[n - 1] as i64
+        } else {
+            sig[u] as i64
+        }
+    }
+}
+
+/// Proved scalar Regime A trapezoidal smoothing filter `sm(t)` for `0..n`.
+pub fn sm_block_base(
+    samples: &[i16],
+    adczero: i32,
+    smdt: usize,
+    out_sm: &mut [i32],
+    n: usize,
+)
+    requires {
+        (1 ≤ smdt)
+        × (smdt < 1024)
+        × (1 ≤ n)
+        × (n ≤ length samples.now)
+        × (n ≤ length out_sm.old)
+        × (n < 1073741824)
+    }
+    ensures { length out_sm.new ≡ length out_sm.old }
+{
+    out_sm[0] = 0;
+    let mut prev: i64 = 0;
+    let smdt_u = smdt;
+    let smdt_i = smdt as i64;
+    let dc_term = (adczero as i64).wrapping_mul(smdt_i << 2);
+    let mut smt: usize = 1;
+    while smt < n {
+        let smt_i = smt as i64;
+        let val = if smt > smdt_u {
+            let sp1 = sample_clamped(samples, n, smt_i + smdt_i);
+            let sp2 = sample_clamped(samples, n, smt_i + smdt_i - 1);
+            let sm1 = sample_clamped(samples, n, smt_i - smdt_i);
+            let sm2 = sample_clamped(samples, n, smt_i - smdt_i - 1);
+            prev.wrapping_add(sp1)
+                .wrapping_add(sp2)
+                .wrapping_sub(sm1)
+                .wrapping_sub(sm2)
+        } else {
+            let mut v = trunc_i32(sample_clamped(samples, n, smt_i));
+            let mut j: usize = 1;
+            while j < smdt_u {
+                let ji = j as i64;
+                let sp = trunc_i32(sample_clamped(samples, n, smt_i + ji));
+                let sm = trunc_i32(sample_clamped(samples, n, smt_i - ji));
+                v = v.wrapping_add(sp.wrapping_add(sm));
+                j += 1;
+            }
+            let spj = sample_clamped(samples, n, smt_i + smdt_i);
+            let smj = sample_clamped(samples, n, smt_i - smdt_i);
+            ((v as i64) << 1)
+                .wrapping_add(spj)
+                .wrapping_add(smj)
+                .wrapping_sub(dc_term)
+        };
+        prev = val;
+        out_sm[smt] = trunc_i32(val);
+        smt += 1;
+    }
+}
+
+/// Proved scalar Regime A QRS matched filter `qf()` block over 32,768-slot ring buffer.
+pub fn qf_block_base(
+    sm_ring: &[i64],
+    t_start: i64,
+    dt: usize,
+    v1norm: usize,
+    v1_init: i64,
+    out_qfv: &mut [i64],
+    out_len: usize,
+) -> i64
+    requires {
+        (32768 ≤ length sm_ring.now)
+        × (1 ≤ v1norm)
+        × (v1norm < 9223372036854775807)
+        × (out_len ≤ length out_qfv.old)
+        × (out_len < 1073741824)
+        × (1 ≤ dt)
+        × (dt < 1024)
+    }
+    ensures { length out_qfv.new ≡ length out_qfv.old }
+{
+    let mask: usize = 32767;
+    let dt1 = dt as i64;
+    let dt2 = dt1.wrapping_mul(2);
+    let dt3 = dt1.wrapping_mul(3);
+    let dt4 = dt1.wrapping_mul(4);
+    let norm_i = v1norm as i64;
+    let mut v1 = v1_init;
+    let mut i: usize = 0;
+    while i < out_len {
+        let t = t_start.wrapping_add(i as i64);
+        let idx_p4 = ring_idx(t.wrapping_add(dt4));
+        let idx_m4 = ring_idx(t.wrapping_sub(dt4));
+        let idx_p1 = ring_idx(t.wrapping_add(dt1));
+        let idx_m1 = ring_idx(t.wrapping_sub(dt1));
+        let idx_p2 = ring_idx(t.wrapping_add(dt2));
+        let idx_m2 = ring_idx(t.wrapping_sub(dt2));
+        let idx_p3 = ring_idx(t.wrapping_add(dt3));
+        let idx_m3 = ring_idx(t.wrapping_sub(dt3));
+
+        let dv2 = (trunc_i32(sm_ring[idx_p4]) as i64).wrapping_sub(sm_ring[idx_m4]);
+        let dv1 = sm_ring[idx_p1].wrapping_sub(sm_ring[idx_m1]);
+        let mut dv = dv1.wrapping_shl(1);
+        dv = dv.wrapping_sub(sm_ring[idx_p2].wrapping_sub(sm_ring[idx_m2]));
+        dv = dv.wrapping_shl(1);
+        dv = dv.wrapping_add(dv1);
+        dv = dv.wrapping_sub(sm_ring[idx_p3].wrapping_sub(sm_ring[idx_m3]));
+        dv = dv.wrapping_shl(1);
+        dv = dv.wrapping_add(dv2);
+        v1 = v1.wrapping_add(dv);
+        let v0 = v1.wrapping_div(norm_i);
+        out_qfv[i] = v0.wrapping_mul(v0);
+        i += 1;
+    }
+    v1
+}
+
+#[test]
+fn test_gqrs_base()
+    panics_only_if { ⊤ }
+{
+    let sig: [i16; 32] = [1024; 32];
+    let mut sm: [i32; 32] = [0; 32];
+    sm_block_base(&sig, 1024, 6, &mut sm, 32);
+    assert_eq!(sm[0], 0);
+    assert_eq!(sm[10], 0);
+    assert_eq!(sm[31], 0);
+}

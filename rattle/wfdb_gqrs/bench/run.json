@@ -1,0 +1,72 @@
+{
+  "slug": "wfdb_gqrs",
+  "rounds": 15,
+  "seed": 20261221,
+  "cpu": 0,
+  "summary": {
+    "mitbih_100s/e2e_with_traces": {
+      "orig_us": 222.7,
+      "rattle_opt_us": 228.99,
+      "backport_us": 229.9,
+      "rattle_speedup": 0.9725315515961395,
+      "backport_speedup": 0.9686820356676815,
+      "capture_pct": 100.0
+    },
+    "mitbih_100s/e2e_beats_only": {
+      "orig_us": 208.46,
+      "rattle_opt_us": 212.62,
+      "backport_us": 211.65,
+      "rattle_speedup": 0.9804345781205908,
+      "backport_speedup": 0.9849279470824475,
+      "capture_pct": 100.0
+    },
+    "mitbih_100s/compute_sm_block": {
+      "orig_us": 40.58,
+      "rattle_opt_us": 10.62,
+      "backport_us": 18.86,
+      "rattle_speedup": 3.8210922787193975,
+      "backport_speedup": 2.151643690349947,
+      "capture_pct": 72.49666221628837
+    },
+    "mitbih_100s/compute_qf_block": {
+      "orig_us": 47.1,
+      "rattle_opt_us": 43.91,
+      "backport_us": 40.39,
+      "rattle_speedup": 1.0726485994078798,
+      "backport_speedup": 1.1661302302550136,
+      "capture_pct": 210.34482758620658
+    },
+    "synthetic_qrs_100k/e2e_with_traces": {
+      "orig_us": 1004.83,
+      "rattle_opt_us": 1023.36,
+      "backport_us": 1011.75,
+      "rattle_speedup": 0.9818929799874923,
+      "backport_speedup": 0.9931603657029899,
+      "capture_pct": 100.0
+    },
+    "synthetic_qrs_100k/e2e_beats_only": {
+      "orig_us": 932.87,
+      "rattle_opt_us": 950.55,
+      "backport_us": 943.47,
+      "rattle_speedup": 0.981400241965178,
+      "backport_speedup": 0.9887648785864945,
+      "capture_pct": 100.0
+    },
+    "synthetic_qrs_100k/compute_sm_block": {
+      "orig_us": 187.98,
+      "rattle_opt_us": 48.14,
+      "backport_us": 87.19,
+      "rattle_speedup": 3.9048608226007477,
+      "backport_speedup": 2.155981190503498,
+      "capture_pct": 72.07522883295195
+    },
+    "synthetic_qrs_100k/compute_qf_block": {
+      "orig_us": 217.62,
+      "rattle_opt_us": 203.17,
+      "backport_us": 187.08,
+      "rattle_speedup": 1.0711227051237882,
+      "backport_speedup": 1.1632456703014753,
+      "capture_pct": 211.34948096885782
+    }
+  }
+}

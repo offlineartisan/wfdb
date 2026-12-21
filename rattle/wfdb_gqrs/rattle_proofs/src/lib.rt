@@ -1,0 +1,94 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for proved `wfdb_gqrs` Regime A baseline and optimized kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gqrs_rattle_sm_block_base(
+    samples: &[i16],
+    adczero: i32,
+    smdt: usize,
+    out_sm: &mut [i32],
+    n: usize,
+)
+    requires {
+        (1 ≤ smdt)
+        × (smdt < 1024)
+        × (1 ≤ n)
+        × (n ≤ length samples.now)
+        × (n ≤ length out_sm.old)
+        × (n < 1073741824)
+    }
+    ensures { length out_sm.new ≡ length out_sm.old }
+{
+    gqrs_base::sm_block_base(samples, adczero, smdt, out_sm, n);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gqrs_rattle_qf_block_base(
+    sm_ring: &[i64],
+    t_start: i64,
+    dt: usize,
+    v1norm: usize,
+    v1_init: i64,
+    out_qfv: &mut [i64],
+    out_len: usize,
+) -> i64
+    requires {
+        (32768 ≤ length sm_ring.now)
+        × (1 ≤ v1norm)
+        × (v1norm < 9223372036854775807)
+        × (out_len ≤ length out_qfv.old)
+        × (out_len < 1073741824)
+        × (1 ≤ dt)
+        × (dt < 1024)
+    }
+    ensures { length out_qfv.new ≡ length out_qfv.old }
+{
+    gqrs_base::qf_block_base(sm_ring, t_start, dt, v1norm, v1_init, out_qfv, out_len)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gqrs_rattle_sm_block_opt(
+    samples: &[i16],
+    adczero: i32,
+    smdt: usize,
+    out_sm: &mut [i32],
+    n: usize,
+)
+    requires {
+        (1 ≤ smdt)
+        × (smdt < 1024)
+        × (1 ≤ n)
+        × (n ≤ length samples.now)
+        × (n ≤ length out_sm.old)
+        × (n < 1073741824)
+    }
+    ensures { length out_sm.new ≡ length out_sm.old }
+{
+    gqrs_opt::sm_block_opt(samples, adczero, smdt, out_sm, n);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gqrs_rattle_qf_block_opt(
+    sm_ring: &[i64],
+    t_start: i64,
+    dt: usize,
+    v1norm: usize,
+    v1_init: i64,
+    out_qfv: &mut [i64],
+    out_len: usize,
+) -> i64
+    requires {
+        (32768 ≤ length sm_ring.now)
+        × (1 ≤ v1norm)
+        × (v1norm < 9223372036854775807)
+        × (out_len ≤ length out_qfv.old)
+        × (out_len < 1073741824)
+        × (1 ≤ dt)
+        × (dt < 1024)
+    }
+    ensures { length out_qfv.new ≡ length out_qfv.old }
+{
+    gqrs_opt::qf_block_opt(sm_ring, t_start, dt, v1norm, v1_init, out_qfv, out_len)
+}

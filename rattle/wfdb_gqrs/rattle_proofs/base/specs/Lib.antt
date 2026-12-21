@@ -1,0 +1,15 @@
+-- Algebraic integer specifications for WFDB gqrs trapezoidal smoothing & QRS matched filter (`wfdb_gqrs`).
+
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+
+abbrev pub sm_step_q : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+sm_step_q prev sp1 sp2 sm1 sm2 = prev +ℚ sp1 +ℚ sp2 -ℚ sm1 -ℚ sm2
+
+abbrev pub qf_dv_q : ℚ → ℚ → ℚ → ℚ → ℚ
+qf_dv_q d1 d2 d3 d4 =
+    let t = (𝟙 +ℚ 𝟙) *ℚ d1 -ℚ d2 in
+    let u = (𝟙 +ℚ 𝟙) *ℚ t +ℚ d1 -ℚ d3 in
+    (𝟙 +ℚ 𝟙) *ℚ u +ℚ d4
+
+abbrev pub qf_energy_q : ℚ → ℚ
+qf_energy_q v0 = v0 *ℚ v0

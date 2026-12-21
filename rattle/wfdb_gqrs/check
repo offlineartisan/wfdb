@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507"
+APP="$ROOT/dsp_flow/wfdb_gqrs/gedk_app"
+PROTO="$ROOT/prototypes"
+
+echo "=== 1. Zero-axiom check (prototypes/wfdb_gqrs/) ==="
+if grep -rnE '^\s*(pub\s+)?(axiom|postulate)\b|\b(sorry|admit|unproved)\b|proved\s*=\s*False' "$PROTO/wfdb_gqrs/"; then
+    echo "FAIL: forbidden proof keyword found" >&2
+    exit 1
+fi
+echo "OK: 0 axioms / 0 unproved"
+
+echo "=== 2. Bazel proofs & tests (--nocache_test_results) ==="
+(cd "$PROTO" && bazel test //wfdb_gqrs/... --nocache_test_results && bazel build //wfdb_gqrs:gqrs_bridge //wfdb_gqrs:libwfdb_gqrs_rattle.so)
+
+echo "=== 3. Default zero-Rattle offline pure-Rust tests ==="
+(cd "$APP" && cargo test --offline --release)
+
+echo "=== 4. Rattle-enabled parity across all GQRS_RATTLE modes ==="
+for mode in rust base opt all; do
+    echo "--- GQRS_RATTLE=$mode ---"
+    (cd "$APP" && GQRS_RATTLE="$mode" cargo test --offline --release --features rattle)
+done
+
+echo "=== 5. Snapshot intact check ==="
+test -f "$APP/orig_snapshot/dsp.rs"
+
+echo "=== ALL WFDB_GQRS CHECKS PASSED ==="
