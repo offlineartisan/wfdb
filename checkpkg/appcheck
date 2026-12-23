@@ -277,6 +277,20 @@ else
 fi
 TESTS=`expr $TESTS + 1`
 
+echo Testing mfilt with a long, even filter length ...
+$BINDIR/mfilt$exe -l 72 -i 100s -n mfilt72 -f 10 -t 15 2>mfilt.log
+for F in mfilt72.dat mfilt72.hea
+do
+  if ( ./checkfile $F )
+  then
+    PASS=`expr $PASS + 1`
+    rm -f $F mfilt.log
+  else
+    FAIL=`expr $FAIL + 1`
+  fi
+  TESTS=`expr $TESTS + 1`
+done
+
 echo Testing mfilt ...
 $BINDIR/mfilt$exe -l 5 -i 100s -n mfilt -f 10 -t 15 2>mfilt.log
 for F in mfilt.dat mfilt.hea
