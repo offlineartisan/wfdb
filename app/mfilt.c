@@ -30,10 +30,11 @@ _______________________________________________________________________________
 char *pname;	/* name by which this program was invoked */
 char *nrec;	/* name of record to be created */
 int flen;	/* filter length */
-int median;	/* offset of median element within vtemp array after sorting */
+int median;	/* offset of median element within a sorted window */
 int nsig;	/* number of signals to be filtered */
 int **vin;	/* pointers to input vectors */
-int *vtemp;	/* temporary array for calculating medians */
+int *win;	/* window of each signal (flen samples each), in ascending order */
+int *vold;	/* samples that are leaving the windows */
 int *vout;	/* output vector */
 WFDB_Time from = 0L; /* first sample to be processed */
 WFDB_Time to = 0L; /* (if > 0) sample following last sample to be processed */
@@ -46,7 +47,26 @@ void help(), init(), memerr();
 int icmp(x, y)
 int *x, *y;
 {
-    return (*y - *x);
+    return ((*x > *y) - (*x < *y));
+}
+
+/* Replace one element equal to vdel with vins in the array w of n elements,
+   keeping w in ascending order.  w must contain vdel. */
+static void slide(int *w, int n, int vdel, int vins)
+{
+    int lo = 0, hi = n - 1, mid;
+
+    while (lo < hi) {	/* find the first element that is not below vdel */
+	mid = lo + (hi - lo)/2;
+	if (w[mid] < vdel) lo = mid + 1;
+	else hi = mid;
+    }
+    /* Move the free slot up or down to where vins belongs. */
+    for ( ; lo + 1 < n && w[lo+1] < vins; lo++)
+	w[lo] = w[lo+1];
+    for ( ; lo > 0 && w[lo-1] > vins; lo--)
+	w[lo] = w[lo-1];
+    w[lo] = vins;
 }
 
 main(argc, argv)
@@ -67,20 +87,28 @@ char *argv[];
 	exit(2);
     for ( ; i < flen; i++)
 	(void)getvec(vin[i]);
+    for (s = 0; s < nsig; s++) {	/* sort the first window of each signal */
+	for (j = 0; j < flen; j++)
+	    win[s*flen + j] = vin[j][s];
+	qsort((char *)(win + s*flen), flen, sizeof(int), icmp);
+    }
     for (t = from; to <= 0L || t < to; t++) {
 	for (s = 0; s < nsig; s++) {
-	    for (j = 0; j < flen; j++)
-		vtemp[j] = vin[j][s];
-	    qsort((char *)vtemp, flen, sizeof(int), icmp);
+	    int *w = win + s*flen;
+
 	    if (flen & 1)	/* odd length -- median is middle element */
-		vout[s] = vtemp[median];
+		vout[s] = w[median];
 	    else    /* even length -- median is avg. of two middle elements */
-		vout[s] = (vtemp[median] + vtemp[median-1])/2;
+		vout[s] = (w[median] + w[median-1])/2;
 	}
 	if (++i >= flen)
 	    i = 0;
+	for (s = 0; s < nsig; s++)	/* vin[i] holds the oldest samples */
+	    vold[s] = vin[i][s];
 	if (putvec(vout) < 0 || getvec(vin[i]) < 0)
 	    break;
+	for (s = 0; s < nsig; s++)
+	    slide(win + s*flen, flen, vold[s], vin[i][s]);
 	if (t > tt) {
 	    (void)fprintf(stderr, ".");
 	    tt += spm;
@@ -185,7 +213,8 @@ char *argv[];
 	exit(2);
     if ((si = (WFDB_Siginfo *)malloc(nsig * sizeof(WFDB_Siginfo))) == NULL ||
 	(so = (WFDB_Siginfo *)malloc(nsig * sizeof(WFDB_Siginfo))) == NULL ||
-	(vtemp = (int *)calloc((unsigned)flen, sizeof(int))) == NULL ||
+	(win = (int *)calloc((size_t)flen * nsig, sizeof(int))) == NULL ||
+	(vold = (int *)malloc(nsig * sizeof(int))) == NULL ||
 	(vin = (int **)calloc((unsigned)flen, sizeof(int *))) == NULL ||
 	(vout = (int *)malloc(nsig * sizeof(int))) == NULL)
 	memerr();
